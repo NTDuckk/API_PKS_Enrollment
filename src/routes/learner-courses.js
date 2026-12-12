@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { enroll, list } from '../controllers/enrollment-controller.js';
+import { detailMine, enroll, list, listMine } from '../controllers/enrollment-controller.js';
 import { requireAuth } from '../middleware/auth.js';
 import { CourseError } from '../utils/course-validation.js';
 
@@ -7,6 +7,8 @@ export const learnerCoursesRouter = Router();
 
 learnerCoursesRouter.use(requireAuth);
 learnerCoursesRouter.get('/', list);
+learnerCoursesRouter.get('/mine', listMine);
+learnerCoursesRouter.get('/mine/:enrollmentId', detailMine);
 learnerCoursesRouter.post('/:id/enrollments', enroll);
 learnerCoursesRouter.use((error, _req, res, next) => {
   if (error instanceof CourseError) return res.status(error.status).json({ message: error.message });

@@ -29,6 +29,11 @@ const courseCatalog = `
   JOIN subject ON subject.subject_id = courses.subject_id
   JOIN teacher ON teacher.teacher_id = courses.teacher_id
 `;
+const enrollmentFields = `
+  enrollments.enrollment_id AS enrollmentId, ${courseName} AS courseName,
+  DATE_FORMAT(enrollments.enroll_date, '%Y-%m-%dT%H:%i:%s') AS enrolledAt,
+  enrollments.status AS enrollmentStatus
+`;
 
 function writeValues(course) {
   return [
@@ -60,20 +65,52 @@ export async function listCourses({ search, subjectId }) {
 
 export async function listAvailableCourses(uid) {
   const [rows] = await db.execute(`
-    SELECT ${courseListFields},
-           EXISTS(SELECT 1 FROM enrollments
-                  WHERE course_id = courses.course_id AND uid = ? AND ${countsTowardCapacity}) AS isRegistered
+    SELECT ${courseListFields}
     ${courseCatalog}
     WHERE courses.deleted_at IS NULL AND courses.is_hidden = 0
       AND courses.close_enroll_date >= ${enrollmentClock}
       AND courses.start_enroll_date <= ${enrollmentClock} + INTERVAL 3 DAY
+      AND NOT EXISTS (
+        SELECT 1 FROM enrollments
+        WHERE course_id = courses.course_id AND uid = ? AND ${countsTowardCapacity}
+      )
     ORDER BY courses.start_enroll_date, courses.course_id
   `, [uid]);
   return rows.map((course) => ({
     ...course,
-    isRegistered: Boolean(course.isRegistered),
+    isRegistered: false,
     content: formatCourseContent(course.content),
   }));
+}
+
+export async function listMyEnrollments(uid) {
+  const [rows] = await db.execute(`
+    SELECT ${enrollmentFields}
+    FROM enrollments
+    JOIN courses ON courses.course_id = enrollments.course_id
+    WHERE enrollments.uid = ? AND enrollments.deleted_at IS NULL
+    ORDER BY enrollments.enroll_date DESC, enrollments.id DESC
+  `, [uid]);
+  return rows;
+}
+
+export async function findMyEnrollment(uid, enrollmentId) {
+  const [[row]] = await db.execute(`
+    SELECT ${enrollmentFields}, ${courseListFields}
+    ${courseCatalog}
+    JOIN enrollments ON enrollments.course_id = courses.course_id
+    WHERE enrollments.uid = ? AND enrollments.enrollment_id = ? AND enrollments.deleted_at IS NULL
+  `, [uid, enrollmentId]);
+  if (!row) return null;
+
+  const { enrollmentId: id, courseName: name, enrolledAt, enrollmentStatus, ...course } = row;
+  return {
+    enrollmentId: id,
+    courseName: name,
+    enrolledAt,
+    enrollmentStatus,
+    course: { ...course, content: formatCourseContent(course.content) },
+  };
 }
 
 export async function listCourseOptions() {
