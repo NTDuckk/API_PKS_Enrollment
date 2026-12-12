@@ -1,9 +1,9 @@
 import { transaction } from '../config/database.js';
 import { verifyUserEmail } from '../models/email-verification.js';
 import { findSessionUser } from '../models/session.js';
-import { advanceTokenVersion, createUser, findPendingUser, findUser } from '../models/user.js';
+import { advanceTokenVersion, createUser, findPendingUser, findUser, replacePasswordHash } from '../models/user.js';
 import { readEmailVerification, signEmailVerification, signSession } from '../utils/jwt-session.js';
-import { hashPassword, verifyPassword } from '../utils/password.js';
+import { hashPassword, isLegacyPasswordHash, maxBcryptPasswordBytes, verifyPassword } from '../utils/password.js';
 import { sendVerificationEmail } from './verification-mail.js';
 
 function publicProfile({ id, name, email, phone, birthDate, gender }) {
@@ -61,6 +61,10 @@ export async function loginAccount(
   // Kiểm tra trạng thái xác thực email
   if (Number(user.is_verified) !== 1) {
     return { error: 'email-not-verified' };
+  }
+
+  if (isLegacyPasswordHash(user.password_hash) && Buffer.byteLength(password, 'utf8') <= maxBcryptPasswordBytes) {
+    await replacePasswordHash(user.uid, user.password_hash, await hashPassword(password));
   }
 
   let tokenVersion = user.tokenVersion;
