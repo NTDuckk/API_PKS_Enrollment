@@ -16,8 +16,12 @@ function isValidEmail(email) {
 export async function register(req, res) {
   const name = typeof req.body?.name === 'string' ? req.body.name.trim() : '';
   const { email, password } = getCredentials(req.body);
-  if (!name || name.length > 255 || !isValidEmail(email) || password.length < 8 || password.length > 128) {
-    return res.status(400).json({ message: 'Nhập họ tên tối đa 255 ký tự, email hợp lệ và mật khẩu từ 8 đến 128 ký tự.' });
+  if (!name || name.length > 255 || !isValidEmail(email)) {
+    return res.status(400).json({ message: 'Nhập họ tên tối đa 255 ký tự và email hợp lệ.' });
+  }
+  if ([...password].length < 8 || password.length > 128 ||
+    !/\p{Lu}/u.test(password) || !/\p{Nd}/u.test(password) || !/[\p{P}\p{S}]/u.test(password)) {
+    return res.status(400).json({ message: 'Dùng mật khẩu từ 8 đến 128 ký tự, có ít nhất một chữ in hoa, một chữ số và một ký tự đặc biệt (ví dụ !, @ hoặc #).' });
   }
   const registered = await registerAccount({ name, email, password });
   if (!registered) return res.status(409).json({ message: 'Email này đã được đăng ký.' });
