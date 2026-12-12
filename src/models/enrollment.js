@@ -26,18 +26,19 @@ export function enrollInCourse(courseId, uid) {
     }
 
     const enrollmentId = randomUUID();
+    const enrollmentStatus = 'pending';
     const [result] = await connection.execute(`
       INSERT INTO enrollments (enrollment_id, enroll_date, status, course_id, uid)
-      SELECT ?, ${enrollmentClock}, 'confirmed', course_id, ?
+      SELECT ?, ${enrollmentClock}, ?, course_id, ?
       FROM courses
       WHERE course_id = ? AND ${enrollmentClock} BETWEEN start_enroll_date AND close_enroll_date
-    `, [enrollmentId, uid, courseId]);
+    `, [enrollmentId, enrollmentStatus, uid, courseId]);
     if (result.affectedRows === 0) {
       throw new CourseError(409, 'Khóa học hiện ngoài thời gian đăng ký.');
     }
 
     const nextCount = Number(registeredCount) + 1;
     await connection.execute('UPDATE courses SET quantity = ? WHERE course_id = ?', [nextCount, courseId]);
-    return { enrollmentId, registeredCount: nextCount };
+    return { enrollmentId, enrollmentStatus, registeredCount: nextCount };
   });
 }
