@@ -4,6 +4,7 @@ import { login, loginAdmin, logout, logoutAdmin, me, register, resendVerificatio
 import { readAdminAuthSession, readAuthSession, requireAdmin, requireAuth, validateAuthRequest } from '../middleware/auth.js';
 import { adminCatalogRouter } from './admin-catalog.js';
 import { adminCoursesRouter } from './admin-courses.js';
+import { learnerCoursesRouter } from './learner-courses.js';
 
 export const authRouter = express.Router();
 const adminRouter = express.Router();
@@ -36,4 +37,5 @@ authRouter.post('/verify-email', attemptLimit, verifyEmail);
 authRouter.post('/login', attemptLimit, readAuthSession, login);
 authRouter.get('/me', requireAuth, me);
 authRouter.post('/logout', readAuthSession, logout);
+authRouter.use('/courses', learnerCoursesRouter);
 authRouter.use((_req, res) => res.status(404).json({ message: 'Không tìm thấy đường dẫn.' }));

@@ -20,8 +20,10 @@ export function readAdminAuthSession(req, _res, next) {
 }
 
 export async function requireAuth(req, res, next) {
-  const user = await getSessionUser(readSession(req));
+  const session = readSession(req);
+  const user = await getSessionUser(session);
   if (!user) return res.status(401).json({ message: 'Vui lòng đăng nhập để tiếp tục.' });
+  req.authSession = session;
   req.authUser = user;
   next();
 }

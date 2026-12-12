@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { db, transaction } from '../config/database.js';
+import { countsTowardCapacity, enrollmentClock, enrollmentStatus } from '../utils/course-enrollment.js';
 import { CourseError, formatCourseContent } from '../utils/course-validation.js';
 import { listSubjects } from './subject.js';
 import { listTeachers } from './teacher.js';
@@ -9,16 +10,25 @@ const courseFields = [
   'course_name', 'course_price', 'max_quantity', 'start_date', 'close_date',
   'start_enroll_date', 'close_enroll_date', 'description', 'course_content', 'subject_id', 'teacher_id',
 ];
-const countsTowardCapacity = "deleted_at IS NULL AND status IN ('pending', 'confirmed')";
-const enrollmentClock = '(UTC_TIMESTAMP() + INTERVAL 7 HOUR)';
-
-function enrollmentStatus(start, close) {
-  return `CASE
-    WHEN ${enrollmentClock} < ${start} THEN 'upcoming'
-    WHEN ${enrollmentClock} > ${close} THEN 'closed'
-    ELSE 'open'
-  END`;
-}
+const courseListFields = `
+  courses.course_id AS id, ${courseName} AS name, courses.course_price AS price,
+  courses.max_quantity AS capacity,
+  ${enrollmentStatus('courses.start_enroll_date', 'courses.close_enroll_date')} AS status,
+  DATE_FORMAT(courses.start_date, '%Y-%m-%dT%H:%i:%s') AS startDate,
+  DATE_FORMAT(courses.close_date, '%Y-%m-%dT%H:%i:%s') AS closeDate,
+  DATE_FORMAT(courses.start_enroll_date, '%Y-%m-%dT%H:%i:%s') AS startEnrollDate,
+  DATE_FORMAT(courses.close_enroll_date, '%Y-%m-%dT%H:%i:%s') AS closeEnrollDate,
+  courses.description, courses.course_content AS content,
+  courses.subject_id AS subjectId, subject.subject_name AS subjectName,
+  courses.teacher_id AS teacherId, teacher.teacher_name AS teacherName,
+  (SELECT COUNT(DISTINCT uid) FROM enrollments
+   WHERE course_id = courses.course_id AND ${countsTowardCapacity}) AS registeredCount
+`;
+const courseCatalog = `
+  FROM courses
+  JOIN subject ON subject.subject_id = courses.subject_id
+  JOIN teacher ON teacher.teacher_id = courses.teacher_id
+`;
 
 function writeValues(course) {
   return [
@@ -40,25 +50,30 @@ export async function listCourses({ search, subjectId }) {
   }
 
   const [rows] = await db.execute(`
-    SELECT courses.course_id AS id, ${courseName} AS name, courses.course_price AS price,
-           courses.max_quantity AS capacity, courses.is_hidden AS hidden,
-           ${enrollmentStatus('courses.start_enroll_date', 'courses.close_enroll_date')} AS status,
-           DATE_FORMAT(courses.start_date, '%Y-%m-%dT%H:%i:%s') AS startDate,
-           DATE_FORMAT(courses.close_date, '%Y-%m-%dT%H:%i:%s') AS closeDate,
-           DATE_FORMAT(courses.start_enroll_date, '%Y-%m-%dT%H:%i:%s') AS startEnrollDate,
-           DATE_FORMAT(courses.close_enroll_date, '%Y-%m-%dT%H:%i:%s') AS closeEnrollDate,
-           courses.description, courses.course_content AS content,
-           courses.subject_id AS subjectId, subject.subject_name AS subjectName,
-           courses.teacher_id AS teacherId, teacher.teacher_name AS teacherName,
-           (SELECT COUNT(DISTINCT uid) FROM enrollments
-            WHERE course_id = courses.course_id AND ${countsTowardCapacity}) AS registeredCount
-    FROM courses
-    JOIN subject ON subject.subject_id = courses.subject_id
-    JOIN teacher ON teacher.teacher_id = courses.teacher_id
+    SELECT ${courseListFields}, courses.is_hidden AS hidden
+    ${courseCatalog}
     WHERE ${conditions.join(' AND ')}
     ORDER BY courses.created_at DESC, courses.id DESC
   `, params);
   return rows.map((course) => ({ ...course, hidden: Boolean(course.hidden), content: formatCourseContent(course.content) }));
+}
+
+export async function listAvailableCourses(uid) {
+  const [rows] = await db.execute(`
+    SELECT ${courseListFields},
+           EXISTS(SELECT 1 FROM enrollments
+                  WHERE course_id = courses.course_id AND uid = ? AND ${countsTowardCapacity}) AS isRegistered
+    ${courseCatalog}
+    WHERE courses.deleted_at IS NULL AND courses.is_hidden = 0
+      AND courses.close_enroll_date >= ${enrollmentClock}
+      AND courses.start_enroll_date <= ${enrollmentClock} + INTERVAL 3 DAY
+    ORDER BY courses.start_enroll_date, courses.course_id
+  `, [uid]);
+  return rows.map((course) => ({
+    ...course,
+    isRegistered: Boolean(course.isRegistered),
+    content: formatCourseContent(course.content),
+  }));
 }
 
 export async function listCourseOptions() {
