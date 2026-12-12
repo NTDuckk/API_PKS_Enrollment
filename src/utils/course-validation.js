@@ -46,8 +46,9 @@ export function formatCourseContent(content) {
 }
 
 function readDate(value, label) {
-  if (typeof value === 'string' && /^[1-9]\d{3}-\d\d-\d\dT\d\d:\d\d(?::\d\d)?$/.test(value)) {
-    const normalized = value.length === 16 ? `${value}:00` : value;
+  if (typeof value === 'string' && /^[1-9]\d{3}-\d\d-\d\dT\d\d:\d\d(?::\d\d)?(?:\+07:00)?$/.test(value)) {
+    const localTime = value.replace(/\+07:00$/, '');
+    const normalized = localTime.length === 16 ? `${localTime}:00` : localTime;
     const parsed = new Date(`${normalized}Z`);
     if (Number.isFinite(parsed.getTime()) && parsed.toISOString() === `${normalized}.000Z`) {
       return normalized.replace('T', ' ');

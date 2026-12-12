@@ -1,5 +1,6 @@
 import { loginAccount, logoutAccount, registerAccount, resendVerification, verifyAccountEmail } from '../services/auth-service.js';
 import { getSessionCookie, sessionDuration } from '../utils/jwt-session.js';
+import { maxBcryptPasswordBytes } from '../utils/password.js';
 
 const invalidCredentials = { message: 'Email hoặc mật khẩu không đúng.' };
 
@@ -19,9 +20,12 @@ export async function register(req, res) {
   if (!name || name.length > 255 || !isValidEmail(email)) {
     return res.status(400).json({ message: 'Nhập họ tên tối đa 255 ký tự và email hợp lệ.' });
   }
-  if ([...password].length < 8 || password.length > 128 ||
+  if (Buffer.byteLength(password, 'utf8') > maxBcryptPasswordBytes) {
+    return res.status(400).json({ message: 'Mật khẩu đăng ký tối đa 72 byte UTF-8. Vui lòng nhập mật khẩu ngắn hơn.' });
+  }
+  if ([...password].length < 8 ||
     !/\p{Lu}/u.test(password) || !/\p{Nd}/u.test(password) || !/[\p{P}\p{S}]/u.test(password)) {
-    return res.status(400).json({ message: 'Dùng mật khẩu từ 8 đến 128 ký tự, có ít nhất một chữ in hoa, một chữ số và một ký tự đặc biệt (ví dụ !, @ hoặc #).' });
+    return res.status(400).json({ message: 'Mật khẩu phải có ít nhất 8 ký tự, gồm một chữ in hoa, một chữ số và một ký tự đặc biệt (ví dụ !, @ hoặc #).' });
   }
   const registered = await registerAccount({ name, email, password });
   if (!registered) return res.status(409).json({ message: 'Email này đã được đăng ký.' });

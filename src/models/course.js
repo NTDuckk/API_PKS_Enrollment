@@ -14,10 +14,10 @@ const courseListFields = `
   courses.course_id AS id, ${courseName} AS name, courses.course_price AS price,
   courses.max_quantity AS capacity,
   ${enrollmentStatus('courses.start_enroll_date', 'courses.close_enroll_date')} AS status,
-  DATE_FORMAT(courses.start_date, '%Y-%m-%dT%H:%i:%s') AS startDate,
-  DATE_FORMAT(courses.close_date, '%Y-%m-%dT%H:%i:%s') AS closeDate,
-  DATE_FORMAT(courses.start_enroll_date, '%Y-%m-%dT%H:%i:%s') AS startEnrollDate,
-  DATE_FORMAT(courses.close_enroll_date, '%Y-%m-%dT%H:%i:%s') AS closeEnrollDate,
+  DATE_FORMAT(courses.start_date, '%Y-%m-%dT%H:%i:%s+07:00') AS startDate,
+  DATE_FORMAT(courses.close_date, '%Y-%m-%dT%H:%i:%s+07:00') AS closeDate,
+  DATE_FORMAT(courses.start_enroll_date, '%Y-%m-%dT%H:%i:%s+07:00') AS startEnrollDate,
+  DATE_FORMAT(courses.close_enroll_date, '%Y-%m-%dT%H:%i:%s+07:00') AS closeEnrollDate,
   courses.description, courses.course_content AS content,
   courses.subject_id AS subjectId, subject.subject_name AS subjectName,
   courses.teacher_id AS teacherId, teacher.teacher_name AS teacherName,
@@ -31,7 +31,7 @@ const courseCatalog = `
 `;
 const enrollmentFields = `
   enrollments.enrollment_id AS enrollmentId, ${courseName} AS courseName,
-  DATE_FORMAT(enrollments.enroll_date, '%Y-%m-%dT%H:%i:%s') AS enrolledAt,
+  DATE_FORMAT(enrollments.enroll_date, '%Y-%m-%dT%H:%i:%s+07:00') AS enrolledAt,
   enrollments.status AS enrollmentStatus
 `;
 
@@ -196,7 +196,7 @@ export async function listCourseEnrollments(id) {
   const [rows] = await db.execute(`
     SELECT ${courseName} AS courseName, enrollments.enrollment_id AS id,
            info.ho_ten AS name, users.email,
-           DATE_FORMAT(enrollments.enroll_date, '%Y-%m-%dT%H:%i:%s') AS enrolledAt,
+           DATE_FORMAT(enrollments.enroll_date, '%Y-%m-%dT%H:%i:%s+07:00') AS enrolledAt,
            enrollments.status
     FROM courses
     LEFT JOIN enrollments ON enrollments.course_id = courses.course_id AND enrollments.deleted_at IS NULL

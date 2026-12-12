@@ -76,6 +76,13 @@ export async function findUser(email) {
   return rows[0];
 }
 
+export async function replacePasswordHash(uid, previousHash, nextHash) {
+  await db.execute(
+    'UPDATE users SET password = ? WHERE uid = ? AND CAST(password AS BINARY) = CAST(? AS BINARY)',
+    [nextHash, uid, previousHash],
+  );
+}
+
 export async function findPendingUser(connection, email) {
   const [rows] = await connection.execute(
     `SELECT users.uid, users.email, users.session_token_version AS tokenVersion
