@@ -13,7 +13,8 @@ const host = '127.0.0.1';
 const port = Number(process.env.PORT ?? 5000);
 try {
   await db.query(`
-    SELECT users.phone, users.password, info.ho_ten, info.ngay_sinh, info.gioi_tinh
+    SELECT users.phone, users.password, users.session_token_version, users.is_verified, users.email_verified_at,
+           info.ho_ten, info.ngay_sinh, info.gioi_tinh
     FROM users JOIN info ON users.uid = info.uid LIMIT 0
   `);
 } catch (error) {

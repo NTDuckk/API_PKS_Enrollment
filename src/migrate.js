@@ -47,7 +47,8 @@ async function migrateLegacyProfiles(connection) {
       await connection.query(`
         UPDATE users
         SET uid = ${legacyUid},
-            email_verified_at = TIMESTAMPADD(SECOND, legacy_email_verified_at DIV 1000, '1970-01-01 00:00:00')
+            email_verified_at = TIMESTAMPADD(SECOND, legacy_email_verified_at DIV 1000, '1970-01-01 00:00:00'),
+            is_verified = legacy_email_verified_at IS NOT NULL
         WHERE uid IS NULL
       `);
       await connection.commit();
@@ -69,7 +70,7 @@ async function migrateLegacyProfiles(connection) {
 
 async function migrate(connection) {
   const schema = await readFile(new URL('./schema.sql', import.meta.url), 'utf8');
-  const [infoTable, usersTable, ...authTables] = schema.split(';').map((sql) => sql.trim())
+  const [infoTable, usersTable, ...enrollmentTables] = schema.split(';').map((sql) => sql.trim())
     .filter((sql) => sql.startsWith('CREATE TABLE IF NOT EXISTS '));
 
   await connection.query(infoTable);
@@ -95,9 +96,37 @@ async function migrate(connection) {
   if (columns.get('phone')?.nullable === 'NO') {
     await connection.query('ALTER TABLE users MODIFY COLUMN phone VARCHAR(20) COLLATE utf8mb4_unicode_ci NULL');
   }
-  for (const sql of authTables) {
-    const userIdType = idType === 'int unsigned' ? 'INT UNSIGNED' : 'INT';
-    await connection.query(sql.replace('user_id INT NOT NULL', `user_id ${userIdType} NOT NULL`));
+  for (const sql of enrollmentTables) await connection.query(sql);
+  const [courseColumns] = await connection.query('SHOW COLUMNS FROM courses');
+  const courseColumnNames = new Set(courseColumns.map((column) => column.Field));
+  if (!courseColumnNames.has('course_name')) {
+    await connection.query('ALTER TABLE courses ADD COLUMN course_name VARCHAR(255) NULL AFTER course_id');
+  }
+  if (!courseColumnNames.has('is_hidden')) {
+    await connection.query('ALTER TABLE courses ADD COLUMN is_hidden TINYINT(1) NOT NULL DEFAULT 0 AFTER status');
+  }
+  const enrollmentDates = [
+    { column: 'start_enroll_date', previous: 'close_date' },
+    { column: 'close_enroll_date', previous: 'start_enroll_date' },
+  ];
+  const datesToRequire = [];
+  for (const { column, previous } of enrollmentDates) {
+    const existing = courseColumns.find(({ Field }) => Field === column);
+    if (!existing) {
+      await connection.query('ALTER TABLE courses ADD COLUMN ?? DATETIME NULL AFTER ??', [column, previous]);
+    }
+    if (existing?.Null !== 'NO') datesToRequire.push(column);
+  }
+  if (datesToRequire.length) {
+    await connection.query(`
+      UPDATE courses
+      SET start_enroll_date = COALESCE(start_enroll_date, LEAST(start_date, COALESCE(close_enroll_date, close_date))),
+          close_enroll_date = COALESCE(close_enroll_date, GREATEST(close_date, start_enroll_date))
+      WHERE start_enroll_date IS NULL OR close_enroll_date IS NULL
+    `);
+    for (const column of datesToRequire) {
+      await connection.query('ALTER TABLE courses MODIFY COLUMN ?? DATETIME NOT NULL', [column]);
+    }
   }
 }
 
@@ -115,7 +144,7 @@ try {
   } finally {
     connection.release();
   }
-  console.log(`Đã cập nhật schema hồ sơ cho ${databaseName}.`);
+  console.log(`Đã cập nhật schema Enrollment cho ${databaseName}.`);
 } finally {
   await db.end();
 }

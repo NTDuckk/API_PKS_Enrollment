@@ -1,13 +1,10 @@
-import { randomBytes } from 'node:crypto';
 import { transaction } from '../config/database.js';
-import { saveVerification, verifyUserEmail } from '../models/email-verification.js';
-import { createSession, deleteExpiredSessions, deleteSession, findSessionUser } from '../models/session.js';
-import { createUser, findPendingUser, findUser } from '../models/user.js';
-import { hashToken, sessionDuration, signSession } from '../utils/jwt-session.js';
+import { verifyUserEmail } from '../models/email-verification.js';
+import { findSessionUser } from '../models/session.js';
+import { advanceTokenVersion, createUser, findPendingUser, findUser } from '../models/user.js';
+import { readEmailVerification, signEmailVerification, signSession } from '../utils/jwt-session.js';
 import { hashPassword, verifyPassword } from '../utils/password.js';
 import { sendVerificationEmail } from './verification-mail.js';
-
-const verificationDuration = 30 * 60 * 1000;
 
 function publicProfile({ id, name, email, phone, birthDate, gender }) {
   const characters = Array.from(email);
@@ -16,38 +13,33 @@ function publicProfile({ id, name, email, phone, birthDate, gender }) {
   return { id, name, email: maskedEmail, phone, birthDate, gender };
 }
 
-async function createVerificationToken(connection, userId) {
-  const token = randomBytes(32).toString('hex');
-  await saveVerification(connection, userId, hashToken(token), Date.now() + verificationDuration);
-  return token;
-}
+const managementRoles = new Set(['admin', 'staff']);
 
 export async function registerAccount({ name, email, password }) {
   const passwordHash = await hashPassword(password);
-  let token;
+  let user;
   try {
-    token = await transaction(async (connection) => {
-      const userId = await createUser(connection, { name, email, passwordHash });
-      return createVerificationToken(connection, userId);
-    });
+    user = await transaction((connection) => createUser(connection, { name, email, passwordHash }));
   } catch (error) {
     if (error.code === 'ER_DUP_ENTRY') return false;
     throw error;
   }
-  await sendVerificationEmail(email, token);
+  await sendVerificationEmail(user.email, signEmailVerification(user));
   return true;
 }
 
 export async function resendVerification(email) {
-  const token = await transaction(async (connection) => {
+  const pendingUser = await transaction(async (connection) => {
     const user = await findPendingUser(connection, email);
-    return user ? createVerificationToken(connection, user.id) : null;
+    if (!user || !(await advanceTokenVersion(user, connection))) return null;
+    return { ...user, tokenVersion: user.tokenVersion + 1 };
   });
-  if (token) await sendVerificationEmail(email, token);
+  if (pendingUser) await sendVerificationEmail(pendingUser.email, signEmailVerification(pendingUser));
 }
 
-export function verifyAccountEmail(token) {
-  return transaction((connection) => verifyUserEmail(connection, hashToken(token)));
+export async function verifyAccountEmail(token) {
+  const verification = readEmailVerification(token);
+  return verification ? verifyUserEmail(verification) : false;
 }
 
 export async function loginAccount(
@@ -62,7 +54,7 @@ export async function loginAccount(
     return { error: 'invalid-credentials' };
   }
 
-  if (admin && user.role !== 'admin') {
+  if (admin && !managementRoles.has(user.role)) {
     return { error: 'admin-required' };
   }
 
@@ -71,40 +63,24 @@ export async function loginAccount(
     return { error: 'email-not-verified' };
   }
 
-  const now = Date.now();
-  const token = signSession(user.id, { admin });
-
-  await deleteExpiredSessions(now);
-
-  await transaction(async (connection) => {
-    if (previousSession) {
-      await deleteSession(
-        previousSession.hash,
-        connection
-      );
-    }
-
-    await createSession(
-      connection,
-      hashToken(token),
-      user.id,
-      now + sessionDuration
-    );
-  });
+  let tokenVersion = user.tokenVersion;
+  if (previousSession && await advanceTokenVersion(previousSession) && previousSession.uid === user.uid) {
+    tokenVersion = previousSession.tokenVersion + 1;
+  }
 
   return {
-    token,
+    token: signSession({ uid: user.uid, tokenVersion }, { admin }),
     user: publicProfile(user),
   };
 }
 
 export async function getSessionUser(session, { admin = false } = {}) {
   if (!session) return null;
-  const user = await findSessionUser(session, Date.now());
-  if (!user || (admin && user.role !== 'admin')) return null;
+  const user = await findSessionUser(session);
+  if (!user || (admin && !managementRoles.has(user.role))) return null;
   return publicProfile(user);
 }
 
 export async function logoutAccount(session) {
-  if (session) await deleteSession(session.hash);
+  if (session) await advanceTokenVersion(session);
 }

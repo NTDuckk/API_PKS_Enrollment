@@ -3,6 +3,8 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import jwt from 'jsonwebtoken';
 
 const production = process.env.NODE_ENV === 'production';
+const issuer = 'enrollment-api';
+const verificationAudience = 'enrollment-email-verification';
 export const sessionDuration = 24 * 60 * 60 * 1000;
 const cookieOptions = {
   httpOnly: true,
@@ -17,8 +19,8 @@ export function getSessionCookie(admin) {
     : { name: 'enrollment_session', options: cookieOptions };
 }
 
-function getSigningOptions(admin) {
-  return { issuer: 'enrollment-api', audience: admin ? 'enrollment-admin' : 'enrollment-ui' };
+function sessionAudience(admin) {
+  return admin ? 'enrollment-admin' : 'enrollment-ui';
 }
 
 function loadSecret() {
@@ -50,18 +52,42 @@ function writeFileIfAbsent(path, contents) {
 
 const secret = loadSecret();
 
-export function hashToken(token) {
-  return createHash('sha256').update(token).digest('hex');
+function signToken({ uid, tokenVersion }, audience, expiresIn, claims = {}) {
+  return jwt.sign({ ...claims, tokenVersion }, secret, {
+    issuer,
+    audience,
+    algorithm: 'HS256',
+    subject: uid,
+    jwtid: randomBytes(32).toString('hex'),
+    expiresIn,
+  });
 }
 
-export function signSession(userId, { admin = false } = {}) {
-  return jwt.sign({}, secret, {
-    ...getSigningOptions(admin),
-    algorithm: 'HS256',
-    subject: String(userId),
-    jwtid: randomBytes(32).toString('hex'),
-    expiresIn: sessionDuration / 1000,
-  });
+function readToken(token, audience) {
+  try {
+    const claims = jwt.verify(token, secret, { issuer, audience, algorithms: ['HS256'] });
+    const { sub: uid, tokenVersion, exp } = claims;
+    if (typeof uid !== 'string' || !uid || Array.from(uid).length > 10
+      || !Number.isSafeInteger(tokenVersion) || tokenVersion < 0 || !Number.isSafeInteger(exp)) return null;
+    return claims;
+  } catch {
+    return null;
+  }
+}
+
+export function signEmailVerification(user) {
+  const emailHash = createHash('sha256').update(user.email).digest('hex');
+  return signToken(user, verificationAudience, 30 * 60, { emailHash });
+}
+
+export function readEmailVerification(token) {
+  const claims = readToken(token, verificationAudience);
+  if (!claims || typeof claims.emailHash !== 'string' || !/^[a-f0-9]{64}$/.test(claims.emailHash)) return null;
+  return { uid: claims.sub, tokenVersion: claims.tokenVersion, emailHash: claims.emailHash, expiresAt: claims.exp };
+}
+
+export function signSession(user, { admin = false } = {}) {
+  return signToken(user, sessionAudience(admin), sessionDuration / 1000);
 }
 
 export function readSession(req, { admin = false } = {}) {
@@ -71,13 +97,6 @@ export function readSession(req, { admin = false } = {}) {
     .map((cookie) => cookie.trim())
     .find((cookie) => cookie.startsWith(prefix))
     ?.slice(prefix.length);
-  if (!token) return null;
-  try {
-    const claims = jwt.verify(token, secret, { ...getSigningOptions(admin), algorithms: ['HS256'] });
-    const userId = Number(claims.sub);
-    if (!Number.isSafeInteger(userId) || userId < 1 || typeof claims.jti !== 'string') return null;
-    return { hash: hashToken(token), userId };
-  } catch {
-    return null;
-  }
+  const claims = token && readToken(token, sessionAudience(admin));
+  return claims ? { uid: claims.sub, tokenVersion: claims.tokenVersion } : null;
 }

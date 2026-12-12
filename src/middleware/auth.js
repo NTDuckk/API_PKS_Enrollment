@@ -3,7 +3,7 @@ import { getSessionCookie, readSession } from '../utils/jwt-session.js';
 
 export function validateAuthRequest(req, res, next) {
   res.set('Cache-Control', 'no-store');
-  if (req.method === 'POST' && !req.is('application/json')) {
+  if (['POST', 'PUT', 'PATCH'].includes(req.method) && !req.is('application/json')) {
     return res.status(415).json({ message: 'Yêu cầu phải được gửi dưới dạng JSON.' });
   }
   next();

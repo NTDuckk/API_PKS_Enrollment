@@ -33,7 +33,7 @@ export async function resendVerificationEmail(req, res) {
 
 export async function verifyEmail(req, res) {
   const { token } = req.body ?? {};
-  if (typeof token !== 'string' || !/^[a-f0-9]{64}$/.test(token)) {
+  if (typeof token !== 'string' || token.length > 1024 || !/^[\w-]+\.[\w-]+\.[\w-]+$/.test(token)) {
     return res.status(400).json({ message: 'Liên kết xác thực không hợp lệ.' });
   }
   if (!(await verifyAccountEmail(token))) {
